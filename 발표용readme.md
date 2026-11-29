@@ -25,6 +25,29 @@ MNIST 손글씨 이미지(`28×28`)를 입력받아 숫자 `0~9`를 분류하는
 
 정답이 `7`이면 해당 칸의 확률을 사용한 손실은 **`−ln(0.88) ≈ 0.13`**입니다. [손실 함수](src/losses.py)
 
+## 검증 결과
+
+과제에서 제공한 `tests/` 폴더의 테스트를 `python tools/selfcheck.py --all`로 실행했고, **36개 모두 통과**했습니다.
+
+| 테스트 파일 | 개수 | 확인한 내용 |
+| --- | ---: | --- |
+| [test_affine.py](tests/test_affine.py) | 8 | 순전파의 출력값과 크기, 편향 덧셈, 역전파 기울기의 값과 크기 |
+| [test_relu.py](tests/test_relu.py) | 5 | `0` 이하의 값을 `0`으로 바꾸고, 역전파에서 같은 위치의 기울기를 막는지 |
+| [test_softmax_with_loss.py](tests/test_softmax_with_loss.py) | 11 | 확률의 합이 `1`인지, 모든 점수가 같을 때 손실이 `ln(10)`인지, 큰 점수에서도 계산이 안정적인지, 역전파 값이 맞는지 |
+| [test_gradient_check.py](tests/test_gradient_check.py) | 2 | 역전파로 구한 기울기와 가중치를 조금 바꿔 측정한 기울기가 일치하는지 |
+| [test_sgd.py](tests/test_sgd.py) | 4 | 학습률에 따라 모든 가중치와 편향을 기존 배열에서 갱신하는지 |
+| [test_training_smoke.py](tests/test_training_smoke.py) | 6 | 인공 데이터로 학습했을 때 손실이 줄고 실제로 가중치가 바뀌는지 |
+
+예를 들어 Affine 테스트의 `assert dx.shape == x.shape`는 입력의 원소마다 기울기가 하나씩 나오는지 확인합니다.
+
+## MNIST 실행 관찰
+
+기본 모델은 훈련 이미지 **60,000장**, 테스트 이미지 **10,000장**으로 측정했습니다. 은닉층은 128개이고 He 초기화, SGD 학습률 `0.1`, 배치 크기 `128`, seed `0`으로 10 epoch 학습했습니다.
+
+- **훈련 손실** `0.4561` (1 epoch) → `0.0903` (10 epoch)
+- **최종 테스트 정확도** `97.05%`
+- **파라미터 수** `101,770개`
+
 ## 교재 6장 실험 세부 결과
 
 ### 6.1 가중치 갱신 · SGD, Momentum, AdaGrad, Adam
@@ -74,9 +97,9 @@ MNIST 손글씨 이미지(`28×28`)를 입력받아 숫자 `0~9`를 분류하는
 
 같은 배치에서 첫 번째 뉴런의 **ReLU 출력이 `0`인 사진은 22장 → 70장**으로 바뀌었습니다. 학습 전이라 BatchNorm의 크기 조절값 `γ`는 `1`, 이동값 `β`는 `0`입니다. [교재 6.3 배치 정규화](https://www.oreilly.com/library/view/mitbadagbuteo-sijaghaneun-dibreoning/9788968484636/chapter-119.html) · [BatchNorm 코드](src/layers.py)
 
-#### MNIST 학습 결과
+#### BatchNorm 적용 전후
 
-훈련 사진 60,000장과 테스트 사진 10,000장을 사용했습니다. 두 모델 모두 **SGD, 학습률 `0.1`, 배치 크기 `128`, seed `0`, 10 epoch**로 실행하고 `use_batchnorm`만 바꿨습니다. [모델 옵션](src/network.py) · [학습 루프](src/training.py)
+위의 기본 모델과 같은 학습 조건에서 `use_batchnorm`만 바꿨습니다. [모델 옵션](src/network.py) · [학습 루프](src/training.py)
 
 | 모델 | 1 epoch 훈련 손실 | 10 epoch 훈련 손실 | 최종 테스트 정확도 |
 | --- | ---: | ---: | ---: |
