@@ -75,7 +75,7 @@ class Affine:
         self.db = dout.sum(axis=0)
         # TODO 3: dx를 계산해 반환하세요.
         return dout @ self.W.T
-
+        # 음 잘 모르겠음..
 
 class BatchNorm:
     """
