@@ -3,7 +3,7 @@
 학습 루프, 검증 도구, 평가, 시각화.
 
 [학생 구현 대상]
-- train() 안의 TODO 1~4 (Forward -> Loss -> Backward -> Update 연결)
+- train()의 Forward -> Loss -> Backward -> Update 연결
 
 [제공 코드 - 구현하지 않습니다]
 - iterate_minibatches, gradient_check, evaluate, plot_loss_history
@@ -41,8 +41,7 @@ def train(model, criterion, optimizer, x_train, y_train,
     """
     미니배치 학습 루프.
 
-    반복문과 데이터 처리는 이미 작성되어 있습니다.
-    학생이 채워야 할 것은 신경망 학습의 핵심 네 단계를 연결하는 부분입니다.
+    각 미니배치에서 다음 네 단계를 실행합니다.
 
         Forward -> Loss -> Backward -> Update
 
@@ -56,9 +55,6 @@ def train(model, criterion, optimizer, x_train, y_train,
     Returns:
         loss_history: epoch별 평균 손실 리스트
     """
-    # 아래 한 줄은 구현을 시작할 때 삭제하세요.
-    raise NotImplementedError("train()의 TODO 1~4를 구현하세요.")
-
     rng = np.random.default_rng(seed)
     loss_history = []
     start_time = time.time()
@@ -67,17 +63,11 @@ def train(model, criterion, optimizer, x_train, y_train,
         batch_losses = []
 
         for x_batch, y_batch in iterate_minibatches(x_train, y_train, batch_size, rng=rng):
-            # TODO 1 (Forward): model에 x_batch를 학습 모드로 통과시켜 logits를 얻으세요.
-            #                   힌트: model.forward(..., train=True)
-            logits = None
-
-            # TODO 2 (Loss): criterion으로 logits와 y_batch의 손실을 계산해 loss에 담으세요.
-            loss = None
-
-            # TODO 3 (Backward): criterion.backward()로 출력층 gradient를 만든 뒤
-            #                    model.backward()에 넘기세요. 이 호출로 model.grads가 채워집니다.
-
-            # TODO 4 (Update): optimizer로 model.params를 model.grads만큼 갱신하세요.
+            logits = model.forward(x_batch, train=True)
+            loss = criterion.forward(logits, y_batch)
+            dlogits = criterion.backward()
+            model.backward(dlogits)
+            optimizer.update(model.params, model.grads)
 
             batch_losses.append(loss)
 
