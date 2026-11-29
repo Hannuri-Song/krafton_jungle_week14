@@ -8,6 +8,122 @@ MNIST 손글씨 이미지(`28×28`)를 입력받아 숫자 `0~9`를 분류하는
 픽셀 784개 → Affine → 중간값 128개 → ReLU → Affine → 숫자별 점수 10개
 ```
 
+| 구현 | 역할 |
+| --- | --- |
+| Day 1 · 순전파와 손실 | Softmax로 점수를 확률로 바꾸고, 정답에 준 확률로 배치의 평균 손실을 계산합니다. |
+| Day 2 · 역전파 | 손실에서 입력 쪽으로 거슬러 올라가며 가중치와 편향의 기울기를 구합니다. |
+| Day 3 · SGD | 미니배치마다 `파라미터 − 학습률 × 기울기`로 갱신합니다. |
+
+### 손글씨 점수 계산 예시
+
+세로획 반응이 `3`, 위쪽 가로획 반응이 `2`라고 가정합니다. 편향은 `0`입니다.
+
+| 후보 | 두 번째 Affine의 계산 | 점수 | Softmax 확률 |
+| --- | --- | ---: | ---: |
+| `1` | `3 × 2 + 2 × (−1)` | `4` | 약 12% |
+| `7` | `3 × 0 + 2 × 3` | `6` | 약 88% |
+
+정답이 `7`이면 해당 칸의 확률을 사용한 손실은 **`−ln(0.88) ≈ 0.13`**입니다. [손실 함수](src/losses.py)
+
+## 교재 6장 실험 세부 결과
+
+### 6.1 가중치 갱신 · SGD, Momentum, AdaGrad, Adam
+
+같은 MNIST 훈련 사진 60,000장, 테스트 사진 10,000장, 배치 크기 `128`, He 초기화, seed `0`으로 10 epoch씩 학습했습니다. 학습률은 각 기법의 교재 예제 기본값입니다. [교재의 옵티마이저 비교](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/optimizer_compare_mnist.py) · [교재의 갱신 규칙](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/common/optimizer.py)
+
+| 기법 | 가중치를 바꾸는 방식 | 학습률 | 훈련 손실 (1 → 10 epoch) | 테스트 정확도 |
+| --- | --- | ---: | ---: | ---: |
+| SGD | 이번 배치의 기울기로 갱신 | 0.01 | 1.1949 → 0.2789 | 92.64% |
+| Momentum | 직전 이동량을 일부 이어받음 | 0.01 | 0.4883 → 0.0911 | 97.03% |
+| AdaGrad | 기울기 제곱을 누적해 가중치별 이동량을 조절 | 0.01 | 0.2951 → 0.0856 | 97.01% |
+| Adam | 기울기와 기울기 제곱의 이동평균으로 갱신 | 0.001 | 0.3510 → **0.0294** | **97.87%** |
+
+같은 학습률 `0.01`에서 Momentum은 SGD보다 10 epoch 손실이 낮았습니다. AdaGrad는 첫 epoch 손실이 가장 낮았고, Adam은 10 epoch 손실과 테스트 정확도에서 가장 좋은 결과를 보였습니다.
+
+### 6.2 초깃값 · 0, 작은 난수, Xavier, He
+
+같은 MNIST 데이터에서 SGD 학습률 `0.1`을 고정하고 두 Affine의 가중치 초깃값만 바꿨습니다. [교재의 초기화 비교](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/weight_init_compare.py)
+
+| 초기화 | 가중치 시작값 | 훈련 손실 (1 → 10 epoch) | 테스트 정확도 |
+| --- | --- | ---: | ---: |
+| 0 | 전부 `0` | 2.3015 → 2.3014 | 11.35% |
+| 작은 난수 | 표준편차 `0.01` | 0.7668 → 0.1146 | 96.55% |
+| Xavier | 표준편차 `√(1 / 입력 수)` | 0.5023 → 0.0954 | 96.99% |
+| He | 표준편차 `√(2 / 입력 수)` | 0.4561 → **0.0903** | **97.05%** |
+
+가중치를 모두 `0`으로 시작하면 은닉층 출력이 `0`이 되어 출력층 편향만 학습합니다. He 초기화에서는 손실이 `0.0903`까지 줄었습니다.
+
+![옵티마이저와 가중치 초기화 방법에 따른 MNIST 훈련 손실 곡선](assets/ch6-optimizer-initialization.png)
+
+### 6.3 배치 정규화
+
+#### 살펴본 문제
+
+첫 번째 Affine의 가중치가 바뀌면 ReLU에 들어가는 값의 평균과 분산도 달라질 수 있습니다. 값이 양수 쪽으로 이동하면 ReLU를 통과하는 값도 달라집니다.
+
+#### 정규화 단계마다 바뀌는 값
+
+`첫 번째 Affine → BatchNorm → ReLU` 순서로 연결합니다. 아래는 **학습 전 첫 MNIST 미니배치 128장**에서 측정한 값입니다. 은닉층 통계는 첫 번째 뉴런의 출력 128개를 기준으로 계산했습니다.
+
+| 단계 | 바뀌는 것 | 실제 측정값 |
+| --- | --- | --- |
+| 픽셀값을 `255`로 나누기 | 사진 입력의 범위가 작아짐 | `0~255` → `0~1` |
+| 첫 번째 Affine 출력 | BatchNorm이 받는 값 | 평균 `0.2983`, 표준편차 `0.3375` |
+| 배치 평균 빼기 | 값의 중심을 `0`으로 이동 | 평균 `0.0000`, 표준편차 `0.3375` |
+| 배치 표준편차로 나누기 | 값의 퍼진 정도를 `1`에 가깝게 조정 | 평균 `0.0000`, 표준편차 `1.0000` |
+
+같은 배치에서 첫 번째 뉴런의 **ReLU 출력이 `0`인 사진은 22장 → 70장**으로 바뀌었습니다. 학습 전이라 BatchNorm의 크기 조절값 `γ`는 `1`, 이동값 `β`는 `0`입니다. [교재 6.3 배치 정규화](https://www.oreilly.com/library/view/mitbadagbuteo-sijaghaneun-dibreoning/9788968484636/chapter-119.html) · [BatchNorm 코드](src/layers.py)
+
+#### MNIST 학습 결과
+
+훈련 사진 60,000장과 테스트 사진 10,000장을 사용했습니다. 두 모델 모두 **SGD, 학습률 `0.1`, 배치 크기 `128`, seed `0`, 10 epoch**로 실행하고 `use_batchnorm`만 바꿨습니다. [모델 옵션](src/network.py) · [학습 루프](src/training.py)
+
+| 모델 | 1 epoch 훈련 손실 | 10 epoch 훈련 손실 | 최종 테스트 정확도 |
+| --- | ---: | ---: | ---: |
+| 기본 모델 | 0.4561 | 0.0903 | 97.05% |
+| BatchNorm 적용 | **0.3261** | **0.0503** | **97.79%** |
+
+![MNIST 훈련 손실 곡선과 첫 배치에서 정규화 단계별 뉴런 출력의 평균 및 표준편차](assets/mnist-batchnorm.png)
+
+이번 실행에서 BatchNorm을 켠 모델은 **첫 epoch부터 훈련 손실이 낮았고**, 최종 테스트 정확도는 **0.74%p 높았습니다.**
+
+### 6.4 과대적합 · 가중치 감소와 Dropout
+
+과대적합을 관찰하기 위해 **MNIST 훈련 사진을 300장으로 줄이고** 200 epoch 학습했습니다. 테스트 사진은 10,000장입니다. 세 모델의 공통 설정은 SGD 학습률 `0.1`, 배치 크기 `128`, seed `0`입니다. [교재의 가중치 감소 실험](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/overfit_weight_decay.py) · [교재의 Dropout 실험](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/overfit_dropout.py)
+
+| 모델 | 바꾼 설정 | 훈련 정확도 | 테스트 정확도 | 격차 |
+| --- | --- | ---: | ---: | ---: |
+| 기본 모델 | SGD 기본 갱신 | 100.00% | 84.03% | 15.97%p |
+| 가중치 감소 | 가중치 크기에 벌점 추가 (`λ=0.01`) | 100.00% | 84.50% | 15.50%p |
+| Dropout | 학습 중 은닉층의 각 출력을 20% 확률로 `0`으로 만듦 | 100.00% | **84.59%** | **15.41%p** |
+
+기본 모델은 훈련 사진을 모두 맞혔지만 테스트에서는 `84.03%`였습니다. 가중치 감소와 Dropout 모두 이 격차를 조금 줄였고, 이번 실험에서 Dropout의 테스트 정확도는 기본 모델보다 **0.56%p** 높았습니다.
+
+### 6.5 검증 데이터로 학습률 고르기
+
+훈련 자료 중 48,000장으로 학습하고, 떼어 둔 12,000장으로 **10 epoch 후 검증 정확도**를 비교했습니다. SGD 학습률 `0.001`은 `82.97%`, `0.01`은 `91.25%`, **`0.1`은 `96.03%`**였습니다. 비교한 세 후보 중 `0.1`의 검증 정확도가 가장 높았습니다. [교재의 하이퍼파라미터 실험](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/hyperparameter_optimization.py)
+
+![과대적합 방지 기법별 훈련과 테스트 정확도 격차 및 SGD 학습률별 검증 정확도](assets/ch6-regularization-learning-rate.png)
+
+각 설정은 seed `0`으로 한 번 학습했습니다. Momentum, AdaGrad, 가중치 감소는 비교에 사용한 실험용 갱신 규칙입니다.
+
+### 추가 비교 · LayerNorm, GroupNorm, RMSNorm
+
+첫 번째 Affine의 출력은 `(사진 수, 128)` 배열입니다. 정규화 방법마다 **함께 묶어 통계를 내는 값**이 다릅니다.
+
+| 기법 | 어떤 값을 묶나 | 계산 |
+| --- | --- | --- |
+| BatchNorm | **한 열** · 여러 사진에서 같은 뉴런의 값 | 배치에서 평균을 빼고 표준편차를 기준으로 나눔 |
+| LayerNorm | **한 행** · 사진 한 장에서 나온 뉴런 값 128개 | 사진마다 평균을 빼고 표준편차를 기준으로 나눔. [논문](https://arxiv.org/abs/1607.06450) |
+| GroupNorm | **한 행을 여러 그룹으로** · 이 실험에서는 16개씩 8그룹 | 사진마다 그룹별 평균을 빼고 표준편차를 기준으로 나눔. [논문](https://arxiv.org/abs/1803.08494) |
+| RMSNorm | **한 행** · 사진 한 장에서 나온 뉴런 값 128개 | 값의 제곱을 평균 낸 뒤 제곱근을 구해, 그 값으로 나눔. [논문](https://arxiv.org/abs/1910.07467) |
+
+위와 동일한 MNIST 학습 조건에서 **첫 번째 Affine 뒤의 정규화만 바꿨습니다.** LayerNorm, GroupNorm, RMSNorm은 이 비교에 사용한 실험용 계층입니다.
+
+![기본 모델, BatchNorm, LayerNorm, GroupNorm, RMSNorm의 10 epoch 훈련 손실과 최종 테스트 정확도](assets/mnist-normalization-comparison.png)
+
+seed `0`으로 한 번 실행한 결과, **훈련 손실은 GroupNorm이 `0.0488`로 가장 낮았고, 테스트 정확도는 BatchNorm이 `97.79%`로 가장 높았습니다.**
+
 ## 6장 기법을 적용했을 때 달라진 점
 
 **같은 seed에서 한 가지 설정만 바꿔** 비교했습니다. seed `0~4`로 반복했고, 표의 변화 범위는 다섯 번 중 최솟값과 최댓값입니다.
@@ -28,128 +144,3 @@ MNIST 손글씨 이미지(`28×28`)를 입력받아 숫자 `0~9`를 분류하는
 - **과대적합 방지의 효과는 이 조건에서 작았습니다.** 300장 실험에서 Dropout과 가중치 감소의 테스트 정확도 개선은 매번 `1%p` 이내였습니다.
 
 학습률 행은 검증 정확도이고 나머지는 테스트 정확도입니다. 전체 데이터 비교는 10 epoch, 훈련 사진 300장 비교는 200 epoch로 진행했습니다.
-
-<details>
-<summary>구현한 학습 과정과 손글씨 점수 계산 예시</summary>
-
-| 구현 | 역할 |
-| --- | --- |
-| Day 1 · 순전파와 손실 | Softmax로 점수를 확률로 바꾸고, 정답에 준 확률로 배치의 평균 손실을 계산합니다. |
-| Day 2 · 역전파 | 손실에서 입력 쪽으로 거슬러 올라가며 가중치와 편향의 기울기를 구합니다. |
-| Day 3 · SGD | 미니배치마다 `파라미터 − 학습률 × 기울기`로 갱신합니다. |
-
-세로획 반응이 `3`, 위쪽 가로획 반응이 `2`라고 가정합니다. 편향은 `0`입니다.
-
-| 후보 | 두 번째 Affine의 계산 | 점수 | Softmax 확률 |
-| --- | --- | ---: | ---: |
-| `1` | `3 × 2 + 2 × (−1)` | `4` | 약 12% |
-| `7` | `3 × 0 + 2 × 3` | `6` | 약 88% |
-
-정답이 `7`이면 해당 칸의 확률을 사용한 손실은 **`−ln(0.88) ≈ 0.13`**입니다. [손실 함수](src/losses.py)
-
-</details>
-
-<details>
-<summary>seed 0 세부 결과 · Adam, AdaGrad, Xavier, BatchNorm 단계별 그래프</summary>
-
-## 6.1 가중치 갱신 · SGD, Momentum, AdaGrad, Adam
-
-같은 MNIST 훈련 사진 60,000장, 테스트 사진 10,000장, 배치 크기 `128`, He 초기화, seed `0`으로 10 epoch씩 학습했습니다. 학습률은 각 기법의 교재 예제 기본값입니다. [교재의 옵티마이저 비교](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/optimizer_compare_mnist.py) · [교재의 갱신 규칙](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/common/optimizer.py)
-
-| 기법 | 가중치를 바꾸는 방식 | 학습률 | 훈련 손실 (1 → 10 epoch) | 테스트 정확도 |
-| --- | --- | ---: | ---: | ---: |
-| SGD | 이번 배치의 기울기로 갱신 | 0.01 | 1.1949 → 0.2789 | 92.64% |
-| Momentum | 직전 이동량을 일부 이어받음 | 0.01 | 0.4883 → 0.0911 | 97.03% |
-| AdaGrad | 기울기 제곱을 누적해 가중치별 이동량을 조절 | 0.01 | 0.2951 → 0.0856 | 97.01% |
-| Adam | 기울기와 기울기 제곱의 이동평균으로 갱신 | 0.001 | 0.3510 → **0.0294** | **97.87%** |
-
-같은 학습률 `0.01`에서 Momentum은 SGD보다 10 epoch 손실이 낮았습니다. AdaGrad는 첫 epoch 손실이 가장 낮았고, Adam은 10 epoch 손실과 테스트 정확도에서 가장 좋은 결과를 보였습니다.
-
-## 6.2 초깃값 · 0, 작은 난수, Xavier, He
-
-같은 MNIST 데이터에서 SGD 학습률 `0.1`을 고정하고 두 Affine의 가중치 초깃값만 바꿨습니다. [교재의 초기화 비교](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/weight_init_compare.py)
-
-| 초기화 | 가중치 시작값 | 훈련 손실 (1 → 10 epoch) | 테스트 정확도 |
-| --- | --- | ---: | ---: |
-| 0 | 전부 `0` | 2.3015 → 2.3014 | 11.35% |
-| 작은 난수 | 표준편차 `0.01` | 0.7668 → 0.1146 | 96.55% |
-| Xavier | 표준편차 `√(1 / 입력 수)` | 0.5023 → 0.0954 | 96.99% |
-| He | 표준편차 `√(2 / 입력 수)` | 0.4561 → **0.0903** | **97.05%** |
-
-가중치를 모두 `0`으로 시작하면 은닉층 출력이 `0`이 되어 출력층 편향만 학습합니다. He 초기화에서는 손실이 `0.0903`까지 줄었습니다.
-
-![옵티마이저와 가중치 초기화 방법에 따른 MNIST 훈련 손실 곡선](assets/ch6-optimizer-initialization.png)
-
-## 6.3 배치 정규화
-
-### 살펴본 문제
-
-첫 번째 Affine의 가중치가 바뀌면 ReLU에 들어가는 값의 평균과 분산도 달라질 수 있습니다. 값이 양수 쪽으로 이동하면 ReLU를 통과하는 값도 달라집니다.
-
-### 정규화 단계마다 바뀌는 값
-
-`첫 번째 Affine → BatchNorm → ReLU` 순서로 연결합니다. 아래는 **학습 전 첫 MNIST 미니배치 128장**에서 측정한 값입니다. 은닉층 통계는 첫 번째 뉴런의 출력 128개를 기준으로 계산했습니다.
-
-| 단계 | 바뀌는 것 | 실제 측정값 |
-| --- | --- | --- |
-| 픽셀값을 `255`로 나누기 | 사진 입력의 범위가 작아짐 | `0~255` → `0~1` |
-| 첫 번째 Affine 출력 | BatchNorm이 받는 값 | 평균 `0.2983`, 표준편차 `0.3375` |
-| 배치 평균 빼기 | 값의 중심을 `0`으로 이동 | 평균 `0.0000`, 표준편차 `0.3375` |
-| 배치 표준편차로 나누기 | 값의 퍼진 정도를 `1`에 가깝게 조정 | 평균 `0.0000`, 표준편차 `1.0000` |
-
-같은 배치에서 첫 번째 뉴런의 **ReLU 출력이 `0`인 사진은 22장 → 70장**으로 바뀌었습니다. 학습 전이라 BatchNorm의 크기 조절값 `γ`는 `1`, 이동값 `β`는 `0`입니다. [교재 6.3 배치 정규화](https://www.oreilly.com/library/view/mitbadagbuteo-sijaghaneun-dibreoning/9788968484636/chapter-119.html) · [BatchNorm 코드](src/layers.py)
-
-### MNIST 학습 결과
-
-훈련 사진 60,000장과 테스트 사진 10,000장을 사용했습니다. 두 모델 모두 **SGD, 학습률 `0.1`, 배치 크기 `128`, seed `0`, 10 epoch**로 실행하고 `use_batchnorm`만 바꿨습니다. [모델 옵션](src/network.py) · [학습 루프](src/training.py)
-
-| 모델 | 1 epoch 훈련 손실 | 10 epoch 훈련 손실 | 최종 테스트 정확도 |
-| --- | ---: | ---: | ---: |
-| 기본 모델 | 0.4561 | 0.0903 | 97.05% |
-| BatchNorm 적용 | **0.3261** | **0.0503** | **97.79%** |
-
-![MNIST 훈련 손실 곡선과 첫 배치에서 정규화 단계별 뉴런 출력의 평균 및 표준편차](assets/mnist-batchnorm.png)
-
-이번 실행에서 BatchNorm을 켠 모델은 **첫 epoch부터 훈련 손실이 낮았고**, 최종 테스트 정확도는 **0.74%p 높았습니다.**
-
-## 6.4 과대적합 · 가중치 감소와 Dropout
-
-과대적합을 관찰하기 위해 **MNIST 훈련 사진을 300장으로 줄이고** 200 epoch 학습했습니다. 테스트 사진은 10,000장입니다. 세 모델의 공통 설정은 SGD 학습률 `0.1`, 배치 크기 `128`, seed `0`입니다. [교재의 가중치 감소 실험](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/overfit_weight_decay.py) · [교재의 Dropout 실험](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/overfit_dropout.py)
-
-| 모델 | 바꾼 설정 | 훈련 정확도 | 테스트 정확도 | 격차 |
-| --- | --- | ---: | ---: | ---: |
-| 기본 모델 | SGD 기본 갱신 | 100.00% | 84.03% | 15.97%p |
-| 가중치 감소 | 가중치 크기에 벌점 추가 (`λ=0.01`) | 100.00% | 84.50% | 15.50%p |
-| Dropout | 학습 중 은닉층의 각 출력을 20% 확률로 `0`으로 만듦 | 100.00% | **84.59%** | **15.41%p** |
-
-기본 모델은 훈련 사진을 모두 맞혔지만 테스트에서는 `84.03%`였습니다. 가중치 감소와 Dropout 모두 이 격차를 조금 줄였고, 이번 실험에서 Dropout의 테스트 정확도는 기본 모델보다 **0.56%p** 높았습니다.
-
-## 6.5 검증 데이터로 학습률 고르기
-
-훈련 자료 중 48,000장으로 학습하고, 떼어 둔 12,000장으로 **10 epoch 후 검증 정확도**를 비교했습니다. SGD 학습률 `0.001`은 `82.97%`, `0.01`은 `91.25%`, **`0.1`은 `96.03%`**였습니다. 비교한 세 후보 중 `0.1`의 검증 정확도가 가장 높았습니다. [교재의 하이퍼파라미터 실험](https://raw.githubusercontent.com/oreilly-japan/deep-learning-from-scratch/master/ch06/hyperparameter_optimization.py)
-
-![과대적합 방지 기법별 훈련과 테스트 정확도 격차 및 SGD 학습률별 검증 정확도](assets/ch6-regularization-learning-rate.png)
-
-각 설정은 seed `0`으로 한 번 학습했습니다. Momentum, AdaGrad, 가중치 감소는 비교에 사용한 실험용 갱신 규칙입니다.
-
-</details>
-
-<details>
-<summary>추가 비교 · LayerNorm, GroupNorm, RMSNorm</summary>
-
-첫 번째 Affine의 출력은 `(사진 수, 128)` 배열입니다. 정규화 방법마다 **함께 묶어 통계를 내는 값**이 다릅니다.
-
-| 기법 | 어떤 값을 묶나 | 계산 |
-| --- | --- | --- |
-| BatchNorm | **한 열** · 여러 사진에서 같은 뉴런의 값 | 배치에서 평균을 빼고 표준편차를 기준으로 나눔 |
-| LayerNorm | **한 행** · 사진 한 장에서 나온 뉴런 값 128개 | 사진마다 평균을 빼고 표준편차를 기준으로 나눔. [논문](https://arxiv.org/abs/1607.06450) |
-| GroupNorm | **한 행을 여러 그룹으로** · 이 실험에서는 16개씩 8그룹 | 사진마다 그룹별 평균을 빼고 표준편차를 기준으로 나눔. [논문](https://arxiv.org/abs/1803.08494) |
-| RMSNorm | **한 행** · 사진 한 장에서 나온 뉴런 값 128개 | 값의 제곱을 평균 낸 뒤 제곱근을 구해, 그 값으로 나눔. [논문](https://arxiv.org/abs/1910.07467) |
-
-위와 동일한 MNIST 학습 조건에서 **첫 번째 Affine 뒤의 정규화만 바꿨습니다.** LayerNorm, GroupNorm, RMSNorm은 이 비교에 사용한 실험용 계층입니다.
-
-![기본 모델, BatchNorm, LayerNorm, GroupNorm, RMSNorm의 10 epoch 훈련 손실과 최종 테스트 정확도](assets/mnist-normalization-comparison.png)
-
-seed `0`으로 한 번 실행한 결과, **훈련 손실은 GroupNorm이 `0.0488`로 가장 낮았고, 테스트 정확도는 BatchNorm이 `97.79%`로 가장 높았습니다.**
-
-</details>
