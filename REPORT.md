@@ -6,55 +6,60 @@
 
 | 반 | 팀명 | 팀원 | 구현·리뷰 방식 |
 | --- | --- | --- | --- |
-|  |  |  |  |
+| 302 | 9조 | 김현광, 송한누리, 이성현 | 교재 학습을 통한 각자 구현 |
 
 ## 1. 전체 학습 흐름
 
 실제 실행한 batch의 shape를 채우세요.
 
 ```text
-x_batch                       (B, 784)
--> Affine 1                   (B, H)
--> ReLU                       (B, H)
--> Affine 2 / logits          (B, 10)
+x_batch                       (128, 784)
+-> Affine 1                   (128, 128)
+-> ReLU                       (128, 128)
+-> Affine 2 / logits          (128, 10)
 -> SoftmaxWithLoss            scalar
 
 loss
--> dlogits                    (B, 10)
--> Affine 2 backward          dW2 / db2 / dx
--> ReLU backward              (B, H)
--> Affine 1 backward          dW1 / db1 / dx
+-> dlogits                    (128, 10)
+-> Affine 2 backward          dW2 (128, 10) / db2(10,) / dx (128,128)
+-> ReLU backward              (128, 128)
+-> Affine 1 backward          dW1 (784, 128) / db1 (128,)  / dx (128,784)
 -> optimizer update
 ```
 
 `Forward -> Loss -> Backward -> Update`가 이 순서여야 하는 이유를 설명하세요.
 
+순전파로 얻은 값과 정답을 손실 함수에 넣으면 예측이 틀린 정도를 수치로 알 수 있습니다.
+그 손실을 줄이기 위해서 역전파 단계에서 출력 쪽에서 전달받은 기울기에 현재 레이어의 미분을 곱해서 입력 쪽으로 전달한다. 그 과정에서 W, b의 기울기를 계산한다. Update 단계에서 계산된 기울기를 이용해 optimizer가 현재 W와 b 값을 조정한다.
+-> “손실 계산에는 순전파의 예측값이 필요하고, 역전파에는 손실에서 시작하는 기울기가 필요하며, 파라미터 갱신에는 역전파로 계산한 기울기가 필요하므로 이 순서로 진행합니다.”
+
 ## 2. 핵심 구현
 
 ### 2.1 Affine
 
-- `x @ W + b`에서 각 배열의 shape:
-- `dW = x.T @ dout`이 되는 이유:
-- `db`를 batch 방향으로 합산하는 이유:
-- forward 입력을 저장해야 하는 이유:
+- `x @ W + b`에서 각 배열의 shape: x(B, D_in), W(D_in, D_out), b(B, D_out)
+- `dW = x.T @ dout`이 되는 이유: W와 shape이 같아야 하므로.
+- `db`를 batch 방향으로 합산하는 이유: b가 배치의 모든 샘플에 더해졌으므로, batch 방향으로 합쳐야 함.
+- forward 입력을 저장해야 하는 이유: backward에서 재사용하기 때문에
 
 ### 2.2 ReLU
 
-- forward에서 저장한 mask:
-- backward에서 gradient가 0이 되는 위치와 이유:
+- forward에서 저장한 mask: x > 0인 위치
+- backward에서 gradient가 0이 되는 위치와 이유: x <= 0인 위치와, ReLU에서는 x <=0에서 값이 0이기 때문.
 
 ### 2.3 SoftmaxWithLoss
 
-- logits와 확률의 차이:
-- max-shift를 적용한 이유:
-- 모든 logits가 같을 때 loss가 `ln(10)`인 이유:
-- gradient가 `(확률 - 정답 one-hot) / batch_size`가 되는 의미:
+- logits와 확률의 차이: logits는 softmax 함수에 넣기 전 각 클래스에 대해 계산한 점수다.
+- max-shift를 적용한 이유: exp()의 overflow 방지를 위해서.
+- 모든 logits가 같을 때 loss가 `ln(10)`인 이유: 모든 logits가 같다면 sum_exp_a = 10 * exp_a이므로
+    p = 1/10이 되고, -ln(p) = ln(10)이 된다.
+- gradient가 `(확률 - 정답 one-hot) / batch_size`가 되는 의미: logits에 대한 loss의 기울기
 
 ### 2.4 SGD와 학습 루프
 
-- gradient 반대 방향으로 이동하는 이유:
-- 파라미터를 제자리에서 갱신해야 하는 이유:
-- 한 미니배치에서 실행한 네 단계:
+- gradient 반대 방향으로 이동하는 이유: gradient는 손실이 가장 빠르게 증가하는 방향이므로, 손실을 줄이기 위해 반대 방향으로 이동한다.
+- 파라미터를 제자리에서 갱신해야 하는 이유: 새 배열을 만들어 대입하면 optimizer가 바꾼 값이 레이어에 반영되지 않기 때문
+- 한 미니배치에서 실행한 네 단계: forward -> loss -> backward -> update
 
 ## 3. 검증 결과
 
@@ -72,14 +77,14 @@ loss
 
 | 항목 | 값 |
 | --- | --- |
-| hidden size |  |
-| optimizer / learning rate |  |
-| epochs / batch size |  |
-| 파라미터 수 |  |
-| 첫 epoch loss |  |
-| 마지막 epoch loss |  |
-| 관찰한 정확도 |  |
-| 실행 시간 |  |
+| hidden size | 128 |
+| optimizer / learning rate | SGD / 0.1 |
+| epochs / batch size | 10 / 128 |
+| 파라미터 수 | 101,770 |
+| 첫 epoch loss | 1.650 |
+| 마지막 epoch loss | 0.007|
+| 관찰한 정확도 | 97.05% |
+| 실행 시간 | 34.6s |
 
 정확도는 실행 상태를 관찰하기 위한 값이며 제출 통과 기준이 아닙니다. 학습 전후 예측이 어떻게 달라졌는지 한두 문장으로 적으세요.
 
