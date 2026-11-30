@@ -116,21 +116,21 @@ BatchNorm 모델은 5 epoch에 기본 모델의 10 epoch 손실에 가까워졌�
 | Dropout 추가 | 훈련 사진 300장, Dropout `0.2` | 83.72% → 84.17% | +0.45%p |
 | 가중치 감소 추가 | 훈련 사진 300장, 벌점 계수 `0.01` | 83.72% → 84.00% | +0.28%p |
 
-초기화·Adam·BatchNorm 비교는 훈련 사진 60,000장으로 10 epoch, Dropout·가중치 감소 비교는 훈련 사진 300장으로 200 epoch 진행했습니다. [실험 조건과 세부 결과](발표용readme.md)
+초기화·Adam·BatchNorm 비교는 훈련 사진 60,000장으로 10 epoch, Dropout·가중치 감소 비교는 훈련 사진 300장으로 200 epoch 진행했습니다.
 
 ## 5. 오류와 해결 과정
 
 | 증상 | 처음 세운 가설 | 확인한 최소 입력 | 실제 원인 | 수정 후 검증 |
 | --- | --- | --- | --- | --- |
-| Day 2에서 Affine 층에 도달하자 역전파가 멈춤 | 손실 함수에서 시작한 기울기가 어느 층에서 멈추는지 확인 | `model.backward()`가 `Affine.backward(dout)`을 호출하는 코드 확인 | `Affine.backward()`에 `NotImplementedError`가 남아 있었음 | 가중치·편향의 기울기를 저장하고 입력 기울기를 반환하도록 수정한 뒤 gradient check와 전체 테스트 36개 통과. [Affine 구현](src/layers.py) |
+| Day 2에서 Affine 층에 도달하자 역전파가 멈춤 | 손실 함수에서 시작한 기울기가 어느 층에서 멈추는지 확인 | `model.backward()`가 `Affine.backward(dout)`을 호출하는 코드 확인 | `Affine.backward()`에 `NotImplementedError`가 남아 있었음 | 가중치·편향의 기울기를 저장하고 입력 기울기를 반환하도록 수정한 뒤 gradient check와 전체 테스트 36개 통과. |
 
 ## 6. 참고와 AI 사용 기록
 
 | 출처 | 질문·참고 내용 | 내가 먼저 시도한 것 | 직접 검증한 방법 |
 | --- | --- | --- | --- |
-| 《밑바닥부터 시작하는 딥러닝》 3장·5장 | 손글씨 사진이 숫자별 점수로 바뀌는 과정과 Affine·ReLU의 역전파 | 사진 4장의 배열 크기를 층마다 따라가며 학습 로그에 기록 | 첫 Affine 출력 `(4, 128)`과 마지막 Affine 출력 `(4, 10)`을 확인. [학습 로그](LEARNING_LOG.md) |
-| 같은 교재 6장 | 가중치 초기화, SGD와 Adam, BatchNorm과 과대적합 방지 | 기본 SGD 모델의 훈련 손실과 테스트 정확도를 기록 | 같은 seed에서 설정을 한 가지씩 바꿔 테스트 정확도를 비교. [6장 실험](발표용readme.md) |
-| AI | 배열 크기와 Softmax의 계산 과정 설명, `Affine.backward()`, `SGD.update()`, `train()` 구현 지원 | Day 2 테스트가 실패하는 지점을 확인하고 역전파가 전달되는 순서를 따라감 | 작은 배열의 Affine·ReLU 출력, gradient check, 인공 데이터의 손실 감소를 확인. [검증 결과](발표용readme2.md) |
+| 《밑바닥부터 시작하는 딥러닝》 3장·5장 | 손글씨 사진이 숫자별 점수로 바뀌는 과정과 Affine·ReLU의 역전파 | 사진 4장의 배열 크기를 층마다 따라가며 학습 로그에 기록 | 첫 Affine 출력 `(4, 128)`과 마지막 Affine 출력 `(4, 10)`을 확인. |
+| 같은 교재 6장 | 가중치 초기화, SGD와 Adam, BatchNorm과 과대적합 방지 | 기본 SGD 모델의 훈련 손실과 테스트 정확도를 기록 | 같은 seed에서 설정을 한 가지씩 바꿔 테스트 정확도를 비교. |
+| AI | 배열 크기와 Softmax의 계산 과정 설명, `Affine.backward()`, `SGD.update()`, `train()` 구현 지원 | Day 2 테스트가 실패하는 지점을 확인하고 역전파가 전달되는 순서를 따라감 | 작은 배열의 Affine·ReLU 출력, gradient check, 인공 데이터의 손실 감소를 확인. |
 
 ## 7. 회고
 
