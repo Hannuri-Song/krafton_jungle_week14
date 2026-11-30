@@ -37,19 +37,19 @@ loss
 
 ### 2.1 Affine
 
-- `x @ W + b`에서 각 배열의 shape: x(B, D_in), W(D_in, D_out), b(B, D_out)
-- `dW = x.T @ dout`이 되는 이유: W와 shape이 같아야 하므로.
+- `x @ W + b`에서 각 배열의 shape: x(B, D_in), W(D_in, D_out), b(D_out,)
+- `dW = x.T @ dout`이 되는 이유: W와 shape이 같아야 하므로. 같은 W에 대한 배치 전체의 기울기를 합산하는 식이 행렬곱으로 표현되기 때문에
 - `db`를 batch 방향으로 합산하는 이유: b가 배치의 모든 샘플에 더해졌으므로, batch 방향으로 합쳐야 함.
 - forward 입력을 저장해야 하는 이유: backward에서 재사용하기 때문에
 
 ### 2.2 ReLU
 
 - forward에서 저장한 mask: x > 0인 위치
-- backward에서 gradient가 0이 되는 위치와 이유: x <= 0인 위치와, ReLU에서는 x <=0에서 값이 0이기 때문.
+- backward에서 gradient가 0이 되는 위치와 이유: x <= 0인 구간에서 함수가 상수기 때문에 미분값이 0이 됨.
 
 ### 2.3 SoftmaxWithLoss
 
-- logits와 확률의 차이: logits는 softmax 함수에 넣기 전 각 클래스에 대해 계산한 점수다.
+- logits와 확률의 차이: logits는 softmax 함수에 넣기 전 각 클래스에 대해 계산한 점수다. 확률은 softmax 함수를 통과해 각 값이 0~1이고, 클래스 전체 합이 1이 된 값이다.
 - max-shift를 적용한 이유: exp()의 overflow 방지를 위해서.
 - 모든 logits가 같을 때 loss가 `ln(10)`인 이유: 모든 logits가 같다면 sum_exp_a = 10 * exp_a이므로
     p = 1/10이 되고, -ln(p) = ln(10)이 된다.
@@ -65,11 +65,11 @@ loss
 
 | 검증 | 실행 조건 | 결과 | 무엇을 확인했는가 |
 | --- | --- | --- | --- |
-| 작은 배열 단위 테스트 | 각 함수 |  | 값과 shape |
-| 초기 loss | `ln(10)`과 비교 |  | 출력층 forward |
-| gradient check | 최대 상대 오차 |  | backward 수학적 일치 |
-| 학습 Smoke | 인공 데이터 |  ->  | 네 단계 연결과 parameter 변화 |
-| 전체 테스트 | `pytest tests/ -v` |  | 전체 불변조건 |
+| 작은 배열 단위 테스트 | Affine·ReLU 실행, Affine backward shape 확인 | Affine 출력이 기대값과 일치, ReLU 음수·0 출력은 0, 기울기 shape 일치 | forward의 값과 bias broadcasting, backward의 shape |
+| 초기 loss | MNIST 128개, seed=0, ln(10)과 비교 | 초기 loss 2.4359, ln(10) 2.3026, 첫 샘플 확률 합 1.0 | 초기 loss가 기준값 근처이며 확률 합이 1임 |
+| gradient check | 	MNIST 8개, hidden size=16, seed=0, num_checks=6 | 통과 True, 최대 상대 오차 0.0, 허용 오차 1e-6 | 검사한 파라미터에서 수치 미분과 backward 결과의 일치 |
+| 학습 Smoke | 	인공 데이터 1,000개, Adam, lr=0.001, 5 epochs, batch size=128 | loss 1.650 → 0.007, 모든 파라미터 변경 True | 네 단계 연결, loss 감소와 파라미터 변화 |
+| 전체 테스트 | `pytest tests/ -v` | 36개 통과, 2.62초 | 테스트에 정의된 전체 검증 조건 충족 |
 
 인공 데이터 정확도 검사는 학습 연결을 확인하는 테스트일 뿐 MNIST 성능 목표가 아닙니다.
 
@@ -81,8 +81,8 @@ loss
 | optimizer / learning rate | SGD / 0.1 |
 | epochs / batch size | 10 / 128 |
 | 파라미터 수 | 101,770 |
-| 첫 epoch loss | 1.650 |
-| 마지막 epoch loss | 0.007|
+| 첫 epoch loss | 0.4561 |
+| 마지막 epoch loss | 0.0903|
 | 관찰한 정확도 | 97.05% |
 | 실행 시간 | 34.6s |
 
