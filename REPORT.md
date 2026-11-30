@@ -120,7 +120,7 @@ loss
 
 BatchNorm 모델은 5 epoch에 기본 모델의 10 epoch 손실에 가까워졌고, 최종 테스트 정확도도 **0.74%p** 높았습니다.
 
-![기본 모델과 BatchNorm 모델의 훈련 손실 추이](assets/mnist-batchnorm-training-loss.png)
+<img src="assets/mnist-batchnorm-training-loss.png" alt="기본 모델과 BatchNorm 모델의 훈련 손실 추이" width="560">
 
 ### 설정을 하나씩 바꾼 결과
 
