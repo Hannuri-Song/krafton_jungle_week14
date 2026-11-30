@@ -2,13 +2,12 @@
 
 매일 종료 전에 짧게 기록합니다. 동료 코드나 AI의 구현 제안을 보기 전에는 내가 시도한 내용을 먼저 남기세요.
 
-## Day 2 - 2026-11-30
+## Day 3 - 2026-11-30
 
 ### 오늘 직접 구현한 것
 
-- Relu.backward
-- Affine.backward
-- SoftmaxWithLoss.backward
+- SGD.update
+- training.py/train
 
 ### 오늘 확인한 shape와 수식
 
@@ -32,9 +31,10 @@
 
 ### 코드 없이 답할 질문 3개
 
-1. dw, db, dx의 shape는 각각 무엇과 같아야 하는가?
-    - W, B, X와 같아야 한다.
-2. ReLU backward에서 gradient가 0이 되는 위치는 어디인가?
+1. SGD가 파라미터 배열을 제자리에서 갱신해야 하는 이유는 무엇인가?
+    - 새 배열을 만들어 대입하면 optimzer가 바꾼 값이 레이어에 반영되지 않기 때문.
+    - params[w]와 self.w가 같은 NumPy 배열을 가리키고 있다는 점이 핵심.
+2. Foward, Loss, Backward, Update가 이 순서인 이유는 무엇인가?
     - x <=0인 위치
-3. gradient check는 어떤 두 gradient를 비교하는가?
+3. loss 감소가 일반화 성능까지 보장하지 않는 이유는 무엇인가?
     - 수치 미분과 역전파로 계산한 미분값을 비교하는 것
